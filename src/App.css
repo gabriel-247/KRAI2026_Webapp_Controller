@@ -50,7 +50,8 @@ h1 {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
 }
 
@@ -81,6 +82,16 @@ input {
   background: #111723;
   color: #e7e8ee;
   padding: 9px 11px;
+}
+
+select {
+  min-width: 230px;
+  border: 1px solid #303648;
+  border-radius: 8px;
+  background: #111723;
+  color: #e7e8ee;
+  padding: 6px 8px;
+  font-size: 12px;
 }
 
 .page-grid {
@@ -114,9 +125,13 @@ input {
 }
 
 .button-panel,
-.raw-panel,
 .sensor-panel {
   grid-column: span 12;
+}
+
+.control-grid .button-panel,
+.control-grid .preview-panel {
+  grid-column: span 6;
 }
 
 .pill {
@@ -144,6 +159,10 @@ input {
   margin-top: 12px;
   color: #aab2c4;
   font-size: 13px;
+}
+
+.compact-switch {
+  margin: 0 0 12px;
 }
 
 .muted-line,
@@ -195,8 +214,8 @@ input {
 
 .button-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 9px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .button-cell,
@@ -217,43 +236,6 @@ input {
   border-color: #f0c95a;
   color: #101219;
   background: #f0c95a;
-}
-
-.raw-grid {
-  display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.raw-cell {
-  display: grid;
-  gap: 3px;
-  border: 1px solid #2a3042;
-  border-radius: 8px;
-  background: #111723;
-  padding: 9px;
-}
-
-.raw-cell span,
-.raw-cell small {
-  color: #7c8498;
-  font-size: 11px;
-}
-
-.raw-cell b {
-  color: #c7d0e3;
-  font-size: 15px;
-}
-
-.raw-cell.active {
-  border-color: #4cd39a;
-  background: rgba(76, 211, 154, 0.12);
-}
-
-.raw-cell.active span,
-.raw-cell.active b,
-.raw-cell.active small {
-  color: #4cd39a;
 }
 
 .field-grid {
@@ -308,6 +290,18 @@ input {
 .proximity-summary span {
   color: #7c8498;
   font-size: 12px;
+}
+
+.inline-payload {
+  display: block;
+  min-height: 39px;
+  border-radius: 8px;
+  background: #0d111a;
+  color: #f0c95a;
+  padding: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .proximity-summary b {
@@ -427,6 +421,31 @@ input {
   max-height: 180px;
 }
 
+.base-mix-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.base-mix-grid div {
+  display: grid;
+  gap: 4px;
+  border: 1px solid #2a3042;
+  border-radius: 8px;
+  background: #111723;
+  padding: 10px;
+}
+
+.base-mix-grid span {
+  color: #7c8498;
+  font-size: 12px;
+}
+
+.base-mix-grid b {
+  color: #f3f5f9;
+  font-size: 18px;
+}
+
 .json-block {
   max-height: 320px;
   overflow: auto;
@@ -461,9 +480,51 @@ input {
   overflow: auto;
 }
 
+.monitor-grid .log-panel {
+  grid-column: span 12;
+}
+
+.monitor-grid .log-list {
+  max-height: 560px;
+}
+
+.log-title {
+  align-items: center;
+}
+
+.log-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.log-actions button {
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.packet-filter {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #7c8498;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.packet-filter input {
+  width: 84px;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
 .log-entry {
   display: grid;
-  grid-template-columns: 82px 38px 1fr;
+  grid-template-columns: 82px 38px minmax(0, 1fr);
   gap: 8px;
   align-items: start;
   color: #7c8498;
@@ -475,9 +536,10 @@ input {
 .log-entry b.sys { color: #f0c95a; }
 
 .log-entry code {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: pre-wrap;
   color: #c7d0e3;
 }
 
@@ -494,10 +556,13 @@ input {
   .sensor-grid,
   .field-grid { grid-template-columns: 1fr; }
   .button-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .raw-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .proximity-summary { grid-template-columns: 1fr; }
   .mapping-row { grid-template-columns: 1fr; }
   .toggle-grid,
-  .proximity-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .proximity-grid,
+  .base-mix-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .connect-row { align-items: stretch; flex-direction: column; }
+  .log-title { align-items: stretch; flex-direction: column; }
+  .log-actions { justify-content: flex-start; }
+  .log-actions select { width: 100%; min-width: 0; }
 }

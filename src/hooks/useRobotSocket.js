@@ -13,6 +13,7 @@ export function useRobotSocket() {
   const [connected, setConnected] = useState(false)
   const [telemetry, setTelemetry] = useState(null)
   const [lastCanRx, setLastCanRx] = useState(null)
+  const [canRxById, setCanRxById] = useState({})
   const [logs, setLogs] = useState([])
   const wsRef = useRef(null)
   const reconnectRef = useRef(null)
@@ -66,6 +67,13 @@ export function useRobotSocket() {
         setTelemetry(parsed)
         if (parsed?.type === 'canRx') {
           setLastCanRx(parsed)
+          setCanRxById((prev) => ({
+            ...prev,
+            [parsed.packetId]: {
+              ...parsed,
+              ts: new Date().toLocaleTimeString(),
+            },
+          }))
         }
         addLog('RX', parsed)
       } catch {
@@ -91,5 +99,5 @@ export function useRobotSocket() {
 
   useEffect(() => () => disconnect(), [disconnect])
 
-  return { ip, setIp, connected, telemetry, lastCanRx, logs, connect, disconnect, send }
+  return { ip, setIp, connected, telemetry, lastCanRx, canRxById, logs, connect, disconnect, send }
 }

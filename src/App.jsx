@@ -25,6 +25,13 @@ const DEFAULT_XBOX_CAN_MAPPING = {
 
 const XBOX_MAPPING_STORAGE_KEY = 'xbox_can_mapping_v1'
 
+const CAN_PACKET_OPTIONS = [
+  { id: 21, name: 'Packet 1 - MEK1 motor target' },
+  { id: 22, name: 'Packet 2 - MEK1 proximity' },
+  { id: 23, name: 'Packet 3 - MEK2 servo + pneumatic' },
+  { id: 24, name: 'Packet 4 - Base velocity' },
+]
+
 function floatToBytes(value) {
   const buffer = new ArrayBuffer(4)
   new DataView(buffer).setFloat32(0, Number(value) || 0, true)
@@ -44,6 +51,44 @@ function buildPacket1(motorElevatorDeg, motorGripperDeg) {
     ...floatToBytes(motorElevatorDeg),
     ...floatToBytes(motorGripperDeg),
   ]
+}
+
+function clampPercent(value) {
+  return Math.max(-100, Math.min(100, Math.round(Number(value) || 0)))
+}
+
+function clampScale(value) {
+  return Math.max(0, Math.min(100, Math.round(Number(value) || 0)))
+}
+
+function int16ToBytes(value) {
+  const buffer = new ArrayBuffer(2)
+  new DataView(buffer).setInt16(0, clampPercent(value), true)
+  return Array.from(new Uint8Array(buffer))
+}
+
+function buildPacket4(motor1Percent, motor2Percent, motor3Percent, motor4Percent) {
+  return [
+    ...int16ToBytes(motor1Percent),
+    ...int16ToBytes(motor2Percent),
+    ...int16ToBytes(motor3Percent),
+    ...int16ToBytes(motor4Percent),
+  ]
+}
+
+function baseMixFromGamepad(gamepad, scale = 100) {
+  const limitedScale = clampScale(scale)
+  const forward = clampPercent(-(gamepad.axes?.ly ?? 0) * limitedScale)
+  const turn = clampPercent((gamepad.axes?.lx ?? 0) * limitedScale)
+  const left = clampPercent(forward + turn)
+  const right = clampPercent(forward - turn)
+
+  return {
+    motor1: left,
+    motor2: left,
+    motor3: right,
+    motor4: right,
+  }
 }
 
 function proximityBits(mask = 0) {
@@ -157,21 +202,6 @@ function ControlPage({ gamepad, robot, lastCommand, sendEnabled, setSendEnabled 
         </div>
       </section>
 
-      <section className="panel raw-panel">
-        <div className="panel-title"><span>Raw Button Index</span></div>
-        <div className="raw-grid">
-          {gamepad.rawButtons.length === 0 ? (
-            <p className="empty">No raw button data.</p>
-          ) : gamepad.rawButtons.map((button) => (
-            <div key={button.index} className={`raw-cell ${button.pressed || button.value > 0.05 ? 'active' : ''}`}>
-              <span>#{button.index}</span>
-              <b>{button.value.toFixed(2)}</b>
-              <small>{button.pressed ? 'pressed' : 'idle'}</small>
-            </div>
-          ))}
-        </div>
-      </section>
-
       <section className="panel preview-panel">
         <div className="panel-title"><span>Last Command</span></div>
         <JsonBlock value={lastCommand} />
@@ -196,32 +226,85 @@ function SensorCard({ title, value, hint }) {
   )
 }
 
-function MonitoringPage({ telemetry, logs }) {
-  const proximity = telemetry?.mekanisme?.proximity ?? telemetry?.proximity
-  const encoder = telemetry?.base?.encoder ?? telemetry?.encoder
-  const status = telemetry?.status ?? {}
+function MonitoringPage({ telemetry, logs, canRxById }) {
+  const [packetIdFilter, setPacketIdFilter] = useState('')
+  const [logPaused, setLogPaused] = useState(false)
+  const [visibleLogs, setVisibleLogs] = useState(logs)
+  const canPackets = Object.values(canRxById ?? {})
+    .sort((a, b) => Number(a.packetId) - Number(b.packetId))
+  const packetOptions = useMemo(() => {
+    const knownIds = new Set(CAN_PACKET_OPTIONS.map((packet) => packet.id))
+    const seenIds = Array.from(new Set(logs
+      .map((entry) => entry.payload)
+      .filter((payload) => payload && typeof payload === 'object')
+      .map((payload) => Number(payload.packetId))
+      .filter((packetId) => Number.isFinite(packetId))))
+      .filter((packetId) => !knownIds.has(packetId))
+      .sort((a, b) => a - b)
+      .map((packetId) => ({ id: packetId, name: 'Unknown packet' }))
+
+    return [...CAN_PACKET_OPTIONS, ...seenIds]
+  }, [logs])
+  const lastCanRx = telemetry?.type === 'canRx' ? telemetry : null
+
+  useEffect(() => {
+    if (!logPaused) setVisibleLogs(logs)
+  }, [logPaused, logs])
+
+  const filteredLogs = visibleLogs.filter((entry) => {
+    if (packetIdFilter.trim() === '') return true
+    const packetId = Number(packetIdFilter)
+    if (!Number.isFinite(packetId)) return true
+    const payload = entry.payload
+    return payload && typeof payload === 'object' && Number(payload.packetId) === packetId
+  })
 
   return (
     <div className="page-grid monitor-grid">
       <section className="panel sensor-panel">
-        <div className="panel-title"><span>Sensor Summary</span></div>
+        <div className="panel-title"><span>CAN RX Summary</span></div>
         <div className="sensor-grid">
-          <SensorCard title="Battery" value={valueOrDash(status.battery, ' V')} hint="from ESP32 telemetry" />
-          <SensorCard title="CAN" value={valueOrDash(status.can)} hint="bus health" />
-          <SensorCard title="Encoder 1" value={Array.isArray(encoder) ? valueOrDash(encoder[0]) : valueOrDash(encoder?.degrees, ' deg')} />
-          <SensorCard title="Proximity" value={Array.isArray(proximity) ? proximity.map(Boolean).join(' ') : valueOrDash(proximity?.p1 ?? proximity)} />
+          <SensorCard title="Packet Types" value={canPackets.length} hint="latest packet per CAN ID" />
+          <SensorCard title="Last ID" value={lastCanRx?.packetId ?? '-'} hint="most recent CAN RX" />
+          <SensorCard title="Last Length" value={lastCanRx?.payload?.length ?? '-'} hint="payload bytes" />
+          <SensorCard title="Last Payload" value={lastCanRx ? payloadHex(lastCanRx.payload ?? []) : '-'} />
         </div>
       </section>
 
-      <section className="panel telemetry-panel">
-        <div className="panel-title"><span>Latest Telemetry</span></div>
-        <JsonBlock value={telemetry} />
-      </section>
-
       <section className="panel log-panel">
-        <div className="panel-title"><span>WebSocket Log</span></div>
+        <div className="panel-title log-title">
+          <span>WebSocket Log</span>
+          <div className="log-actions">
+            <button
+              className={logPaused ? 'active' : 'ghost'}
+              onClick={() => setLogPaused((paused) => !paused)}
+            >
+              {logPaused ? 'Resume' : 'Pause'}
+            </button>
+            <select
+              value={packetOptions.some((packet) => String(packet.id) === packetIdFilter) ? packetIdFilter : ''}
+              onChange={(event) => setPacketIdFilter(event.target.value)}
+            >
+              <option value="">All packets</option>
+              {packetOptions.map((packet) => (
+                <option key={packet.id} value={packet.id}>
+                  {packet.id} - {packet.name}
+                </option>
+              ))}
+            </select>
+            <label className="packet-filter">
+              ID
+              <input
+                type="number"
+                value={packetIdFilter}
+                onChange={(event) => setPacketIdFilter(event.target.value)}
+                placeholder="all"
+              />
+            </label>
+          </div>
+        </div>
         <div className="log-list">
-          {logs.length === 0 ? <p className="empty">No websocket traffic yet.</p> : logs.map((entry) => (
+          {filteredLogs.length === 0 ? <p className="empty">No matching websocket traffic.</p> : filteredLogs.map((entry) => (
             <div key={entry.id} className="log-entry">
               <span>{entry.ts}</span>
               <b className={entry.dir.toLowerCase()}>{entry.dir}</b>
@@ -234,14 +317,32 @@ function MonitoringPage({ telemetry, logs }) {
   )
 }
 
-function CanPage({ robot, mappingLogs, xboxMapping, updateXboxMapping, resetXboxMapping }) {
+function CanPage({
+  robot,
+  mappingLogs,
+  xboxMapping,
+  updateXboxMapping,
+  resetXboxMapping,
+  gamepad,
+  baseTxEnabled,
+  setBaseTxEnabled,
+  baseSpeedScale,
+  setBaseSpeedScale,
+}) {
   const [motorElevator, setMotorElevator] = useState('0')
   const [motorGripper, setMotorGripper] = useState('0')
   const [servo1, setServo1] = useState('90')
   const [servo2, setServo2] = useState('90')
   const [pneumatics, setPneumatics] = useState(Array(7).fill(false))
+  const [baseMotor1, setBaseMotor1] = useState('0')
+  const [baseMotor2, setBaseMotor2] = useState('0')
+  const [baseMotor3, setBaseMotor3] = useState('0')
+  const [baseMotor4, setBaseMotor4] = useState('0')
 
   const packet1Payload = buildPacket1(parseFloat(motorElevator), parseFloat(motorGripper))
+  const packet4Payload = buildPacket4(baseMotor1, baseMotor2, baseMotor3, baseMotor4)
+  const xboxBase = baseMixFromGamepad(gamepad, baseSpeedScale)
+  const xboxBasePayload = buildPacket4(xboxBase.motor1, xboxBase.motor2, xboxBase.motor3, xboxBase.motor4)
 
   const pneumaticMask = pneumatics.reduce((mask, active, index) => (
     active ? mask | (1 << index) : mask
@@ -311,6 +412,72 @@ function CanPage({ robot, mappingLogs, xboxMapping, updateXboxMapping, resetXbox
           servo2Deg: packet3Payload[1],
           pneumaticMask,
         })}>Send Packet 3</button>
+      </section>
+
+      <section className="panel can-card">
+        <div className="panel-title"><span>Packet 4 - Base Velocity</span><b>ID 24</b></div>
+        <div className="field-grid">
+          <label>
+            Motor 1 %
+            <input type="number" min="-100" max="100" value={baseMotor1} onChange={(event) => setBaseMotor1(event.target.value)} />
+          </label>
+          <label>
+            Motor 2 %
+            <input type="number" min="-100" max="100" value={baseMotor2} onChange={(event) => setBaseMotor2(event.target.value)} />
+          </label>
+          <label>
+            Motor 3 %
+            <input type="number" min="-100" max="100" value={baseMotor3} onChange={(event) => setBaseMotor3(event.target.value)} />
+          </label>
+          <label>
+            Motor 4 %
+            <input type="number" min="-100" max="100" value={baseMotor4} onChange={(event) => setBaseMotor4(event.target.value)} />
+          </label>
+        </div>
+        <code className="payload-preview">{payloadHex(packet4Payload)}</code>
+        <button onClick={() => sendCan(24, packet4Payload, {
+          motor1Percent: clampPercent(baseMotor1),
+          motor2Percent: clampPercent(baseMotor2),
+          motor3Percent: clampPercent(baseMotor3),
+          motor4Percent: clampPercent(baseMotor4),
+        })}>Send Packet 4</button>
+      </section>
+
+      <section className="panel can-card">
+        <div className="panel-title">
+          <span>Xbox Base TX</span>
+          <StatusPill active={baseTxEnabled && robot.connected && gamepad.connected} label={baseTxEnabled ? 'Enabled' : 'Disabled'} />
+        </div>
+        <label className="switch-row compact-switch">
+          <input
+            type="checkbox"
+            checked={baseTxEnabled}
+            onChange={(event) => setBaseTxEnabled(event.target.checked)}
+          />
+          <span>Left stick arcade drive to Packet 4.</span>
+        </label>
+        <div className="field-grid">
+          <label>
+            Scale %
+            <input
+              type="number"
+              min="0"
+              max="100"
+              value={baseSpeedScale}
+              onChange={(event) => setBaseSpeedScale(clampScale(event.target.value))}
+            />
+          </label>
+          <label>
+            Payload
+            <code className="inline-payload">{payloadHex(xboxBasePayload)}</code>
+          </label>
+        </div>
+        <div className="base-mix-grid">
+          <div><span>M1</span><b>{xboxBase.motor1}</b></div>
+          <div><span>M2</span><b>{xboxBase.motor2}</b></div>
+          <div><span>M3</span><b>{xboxBase.motor3}</b></div>
+          <div><span>M4</span><b>{xboxBase.motor4}</b></div>
+        </div>
       </section>
 
       <section className="panel can-card">
@@ -394,11 +561,14 @@ function CanPage({ robot, mappingLogs, xboxMapping, updateXboxMapping, resetXbox
 function App() {
   const [tab, setTab] = useState('control')
   const [sendEnabled, setSendEnabled] = useState(false)
+  const [baseTxEnabled, setBaseTxEnabled] = useState(false)
+  const [baseSpeedScale, setBaseSpeedScale] = useState(100)
   const [mappingLogs, setMappingLogs] = useState([])
   const [xboxMapping, setXboxMapping] = useState(() => loadXboxCanMapping())
   const gamepad = useGamepad()
   const robot = useRobotSocket()
   const previousButtons = useRef(gamepad.buttons)
+  const latestGamepad = useRef(gamepad)
   const xboxTxEnabled = false
   const loopEnabled = xboxTxEnabled && sendEnabled && robot.connected && gamepad.connected
   const lastCommand = useControlLoop({ enabled: loopEnabled, gamepad, send: robot.send, periodMs: 50 })
@@ -406,6 +576,10 @@ function App() {
   useEffect(() => {
     localStorage.setItem(XBOX_MAPPING_STORAGE_KEY, JSON.stringify(xboxMapping))
   }, [xboxMapping])
+
+  useEffect(() => {
+    latestGamepad.current = gamepad
+  }, [gamepad])
 
   const updateXboxMapping = (buttonKey, field, nextValue) => {
     setXboxMapping((prev) => ({
@@ -465,11 +639,33 @@ function App() {
     previousButtons.current = current
   }, [gamepad.buttons, robot, xboxMapping])
 
+  useEffect(() => {
+    if (!baseTxEnabled || !robot.connected || !latestGamepad.current.connected) return undefined
+
+    const sendBasePacket = () => {
+      const currentGamepad = latestGamepad.current
+      if (!currentGamepad.connected) return
+
+      const base = baseMixFromGamepad(currentGamepad, baseSpeedScale)
+      robot.send({
+        type: 'canTx',
+        packetId: 24,
+        payload: buildPacket4(base.motor1, base.motor2, base.motor3, base.motor4),
+        decoded: { ...base, source: 'xbox:left-stick' },
+      })
+    }
+
+    sendBasePacket()
+    const timer = setInterval(sendBasePacket, 80)
+
+    return () => clearInterval(timer)
+  }, [baseSpeedScale, baseTxEnabled, robot.connected, robot.send])
+
   const health = useMemo(() => ({
     gamepad: gamepad.connected,
     websocket: robot.connected,
-    sending: loopEnabled,
-  }), [gamepad.connected, loopEnabled, robot.connected])
+    sending: loopEnabled || (baseTxEnabled && robot.connected && gamepad.connected),
+  }), [baseTxEnabled, gamepad.connected, loopEnabled, robot.connected])
 
   return (
     <main className="app-shell">
@@ -500,9 +696,14 @@ function App() {
           xboxMapping={xboxMapping}
           updateXboxMapping={updateXboxMapping}
           resetXboxMapping={resetXboxMapping}
+          gamepad={gamepad}
+          baseTxEnabled={baseTxEnabled}
+          setBaseTxEnabled={setBaseTxEnabled}
+          baseSpeedScale={baseSpeedScale}
+          setBaseSpeedScale={setBaseSpeedScale}
         />
       ) : (
-        <MonitoringPage telemetry={robot.telemetry} logs={robot.logs} />
+        <MonitoringPage telemetry={robot.telemetry} logs={robot.logs} canRxById={robot.canRxById} />
       )}
     </main>
   )
