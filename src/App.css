@@ -108,7 +108,8 @@ input {
 .gamepad-panel,
 .preview-panel,
 .telemetry-panel,
-.log-panel {
+.log-panel,
+.can-card {
   grid-column: span 6;
 }
 
@@ -255,6 +256,177 @@ input {
   color: #4cd39a;
 }
 
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.field-grid label {
+  display: grid;
+  gap: 6px;
+  color: #aab2c4;
+  font-size: 13px;
+  text-align: left;
+}
+
+.payload-preview {
+  display: block;
+  margin: 0 0 12px;
+  border-radius: 8px;
+  background: #0d111a;
+  color: #f0c95a;
+  padding: 10px;
+  text-align: left;
+}
+
+.toggle-grid,
+.proximity-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.proximity-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.proximity-summary div {
+  display: grid;
+  gap: 4px;
+  border: 1px solid #2a3042;
+  border-radius: 8px;
+  background: #111723;
+  padding: 10px;
+}
+
+.proximity-summary span {
+  color: #7c8498;
+  font-size: 12px;
+}
+
+.proximity-summary b {
+  color: #f3f5f9;
+  font-size: 14px;
+}
+
+.toggle-grid button.active {
+  border-color: #4cd39a;
+  background: rgba(76, 211, 154, 0.16);
+  color: #4cd39a;
+}
+
+.proximity-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.prox-cell {
+  display: grid;
+  gap: 4px;
+  border: 1px solid #2a3042;
+  border-radius: 8px;
+  background: #111723;
+  padding: 12px;
+}
+
+.prox-cell span {
+  color: #7c8498;
+  font-size: 12px;
+}
+
+.prox-cell b {
+  color: #c7d0e3;
+}
+
+.prox-cell.active {
+  border-color: #f0c95a;
+  background: rgba(240, 201, 90, 0.14);
+}
+
+.prox-cell.active span,
+.prox-cell.active b {
+  color: #f0c95a;
+}
+
+.mapping-list {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.mapping-editor {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.mapping-row {
+  display: grid;
+  grid-template-columns: 96px repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+  border: 1px solid #2a3042;
+  border-radius: 8px;
+  background: #111723;
+  padding: 10px;
+}
+
+.mapping-key {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+
+.mapping-key b {
+  color: #f0c95a;
+  font-size: 18px;
+}
+
+.mapping-key span {
+  color: #7c8498;
+  font-size: 12px;
+}
+
+.mapping-row label {
+  display: grid;
+  gap: 6px;
+  color: #aab2c4;
+  font-size: 12px;
+}
+
+.mapping-row input {
+  min-width: 0;
+  width: 100%;
+}
+
+.mapping-list div {
+  display: grid;
+  grid-template-columns: 80px 1fr;
+  gap: 10px;
+  border: 1px solid #2a3042;
+  border-radius: 8px;
+  background: #111723;
+  padding: 10px;
+  text-align: left;
+}
+
+.mapping-list b {
+  color: #f0c95a;
+}
+
+.mapping-list span {
+  color: #aab2c4;
+}
+
+.mapping-log {
+  max-height: 180px;
+}
+
 .json-block {
   max-height: 320px;
   overflow: auto;
@@ -316,10 +488,16 @@ input {
   .gamepad-panel,
   .preview-panel,
   .telemetry-panel,
-  .log-panel { grid-column: span 12; }
+  .log-panel,
+  .can-card { grid-column: span 12; }
   .axis-grid,
-  .sensor-grid { grid-template-columns: 1fr; }
+  .sensor-grid,
+  .field-grid { grid-template-columns: 1fr; }
   .button-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .raw-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .proximity-summary { grid-template-columns: 1fr; }
+  .mapping-row { grid-template-columns: 1fr; }
+  .toggle-grid,
+  .proximity-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .connect-row { align-items: stretch; flex-direction: column; }
 }

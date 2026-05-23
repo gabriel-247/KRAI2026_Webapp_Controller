@@ -12,6 +12,7 @@ export function useRobotSocket() {
   const [ip, setIp] = useState(() => localStorage.getItem('robot_ip') || '192.168.4.1')
   const [connected, setConnected] = useState(false)
   const [telemetry, setTelemetry] = useState(null)
+  const [lastCanRx, setLastCanRx] = useState(null)
   const [logs, setLogs] = useState([])
   const wsRef = useRef(null)
   const reconnectRef = useRef(null)
@@ -63,6 +64,9 @@ export function useRobotSocket() {
       try {
         const parsed = JSON.parse(event.data)
         setTelemetry(parsed)
+        if (parsed?.type === 'canRx') {
+          setLastCanRx(parsed)
+        }
         addLog('RX', parsed)
       } catch {
         addLog('RX', event.data)
@@ -87,5 +91,5 @@ export function useRobotSocket() {
 
   useEffect(() => () => disconnect(), [disconnect])
 
-  return { ip, setIp, connected, telemetry, logs, connect, disconnect, send }
+  return { ip, setIp, connected, telemetry, lastCanRx, logs, connect, disconnect, send }
 }
