@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import { useControlLoop } from './hooks/useControlLoop'
 import { useGamepad } from './hooks/useGamepad'
-import { useRobotSocket } from './hooks/useRobotSocket'
+import { useRobotConnection } from './hooks/useRobotConnection'
 
 const DEFAULT_XBOX_CAN_MAPPING = {
   y: { motor1Deg: 3600, motor2Deg: 0 },
@@ -21,6 +21,11 @@ const CAN_PACKET_OPTIONS = [
 ]
 
 const BASE_XBOX_MAX_PERCENT = 100
+
+const TRANSPORT_OPTIONS = [
+  { id: 'websocket', name: 'WebSocket' },
+  { id: 'serial', name: 'USB Serial' },
+]
 
 function floatToBytes(value) {
   const buffer = new ArrayBuffer(4)
@@ -105,8 +110,8 @@ function loadXboxCanMapping() {
     for (const key of Object.keys(DEFAULT_XBOX_CAN_MAPPING)) {
       const current = parsed?.[key] ?? {}
       next[key] = {
-        motor1Deg: Number(current.motor1Deg ?? DEFAULT_XBOX_CAN_MAPPING[key].motor1Deg) || 0,
-        motor2Deg: Number(current.motor2Deg ?? DEFAULT_XBOX_CAN_MAPPING[key].motor2Deg) || 0,
+        motor1Deg: String(current.motor1Deg ?? DEFAULT_XBOX_CAN_MAPPING[key].motor1Deg),
+        motor2Deg: String(current.motor2Deg ?? DEFAULT_XBOX_CAN_MAPPING[key].motor2Deg),
       }
     }
 
@@ -114,6 +119,14 @@ function loadXboxCanMapping() {
   } catch {
     return DEFAULT_XBOX_CAN_MAPPING
   }
+}
+
+function resolveMappedMotorDeg(value, fallback) {
+  const trimmed = String(value ?? '').trim()
+  if (trimmed === '-') return fallback
+
+  const parsed = Number(trimmed)
+  return Number.isFinite(parsed) ? parsed : 0
 }
 
 function StatusPill({ active, label }) {
@@ -220,30 +233,78 @@ function ControllerVisual({ gamepad }) {
   )
 }
 
-function ConnectionPanel({ robot, sendEnabled, setSendEnabled }) {
+function ConnectionPanel({ robot, sendEnabled, setSendEnabled, transportMode, setTransportMode }) {
   const [draftIp, setDraftIp] = useState(robot.ip)
+  const [draftBaudRate, setDraftBaudRate] = useState(String(robot.baudRate || 115200))
+
+  useEffect(() => {
+    setDraftIp(robot.ip)
+  }, [robot.ip])
+
+  useEffect(() => {
+    setDraftBaudRate(String(robot.baudRate || 115200))
+  }, [robot.baudRate])
+
+  const connectLabel = transportMode === 'serial' ? 'Connect USB' : 'Connect'
+  const endpointLabel = transportMode === 'serial'
+    ? (robot.connected ? robot.ip : 'No USB serial')
+    : (robot.connected ? `ws://${robot.ip}:81` : 'No active socket')
+  const handleTransportChange = (nextMode) => {
+    robot.disconnect()
+    setTransportMode(nextMode)
+  }
 
   return (
     <section className="panel connection-panel">
       <div className="connection-head">
         <div>
           <span className="connection-kicker">Robot Link</span>
-          <h2>WebSocket Connection</h2>
+          <h2>{transportMode === 'serial' ? 'USB Serial Connection' : 'WebSocket Connection'}</h2>
         </div>
         <div className="connection-status">
           <StatusPill active={robot.connected} label={robot.connected ? 'Online' : 'Offline'} />
-          <span>{robot.connected ? `ws://${robot.ip}:81` : 'No active socket'}</span>
+          <span>{endpointLabel}</span>
         </div>
       </div>
 
       <div className="connect-toolbar">
         <label>
-          Robot IP
-          <input value={draftIp} onChange={(event) => setDraftIp(event.target.value)} placeholder="192.168.4.1" />
+          Transport
+          <select value={transportMode} onChange={(event) => handleTransportChange(event.target.value)}>
+            {TRANSPORT_OPTIONS.map((option) => (
+              <option key={option.id} value={option.id}>{option.name}</option>
+            ))}
+          </select>
         </label>
-        <button onClick={() => robot.connect(draftIp.trim())}>Connect</button>
+        {transportMode === 'websocket' ? (
+          <label>
+            Robot IP
+            <input value={draftIp} onChange={(event) => setDraftIp(event.target.value)} placeholder="192.168.4.1" />
+          </label>
+        ) : (
+          <label>
+            Baudrate
+            <input
+              type="number"
+              value={draftBaudRate}
+              onChange={(event) => setDraftBaudRate(event.target.value)}
+              placeholder="115200"
+            />
+          </label>
+        )}
+        <button onClick={() => (
+          transportMode === 'serial'
+            ? robot.connect(Number(draftBaudRate) || 115200)
+            : robot.connect(draftIp.trim())
+        )}>{connectLabel}</button>
         <button className="ghost" onClick={robot.disconnect}>Disconnect</button>
       </div>
+
+      {transportMode === 'serial' && (
+        <p className="connection-hint">
+          USB Serial uses newline JSON. Browser will ask you to select the ESP COM port.
+        </p>
+      )}
 
       <label className="switch-row connection-switch">
         <input type="checkbox" checked={sendEnabled} onChange={(event) => setSendEnabled(event.target.checked)} disabled />
@@ -397,6 +458,8 @@ function ControlBusPage({
   robot,
   sendEnabled,
   setSendEnabled,
+  transportMode,
+  setTransportMode,
   xboxMapping,
   updateXboxMapping,
   resetXboxMapping,
@@ -408,6 +471,12 @@ function ControlBusPage({
   const [motorGripper, setMotorGripper] = useState('0')
   const [servo1, setServo1] = useState('90')
   const [servo2, setServo2] = useState('90')
+  const [servoDpadUpDeg, setServoDpadUpDeg] = useState('180')
+  const [servoDpadDownDeg, setServoDpadDownDeg] = useState('0')
+  const [servoDpadRightDeg, setServoDpadRightDeg] = useState('180')
+  const [servoDpadLeftDeg, setServoDpadLeftDeg] = useState('0')
+  const [lbPneumaticChannel, setLbPneumaticChannel] = useState('1')
+  const [rbPneumaticChannel, setRbPneumaticChannel] = useState('2')
   const [pneumatics, setPneumatics] = useState(Array(7).fill(false))
   const [baseMotor1, setBaseMotor1] = useState('0')
   const [baseMotor2, setBaseMotor2] = useState('0')
@@ -415,6 +484,7 @@ function ControlBusPage({
   const [baseMotor4, setBaseMotor4] = useState('0')
   const [baseTxStatus, setBaseTxStatus] = useState('TX off')
   const latestGamepadRef = useRef(gamepad)
+  const previousMek2Buttons = useRef(gamepad.buttons)
   const lastBasePayloadRef = useRef('')
   const baseXboxMotors = useMemo(
     () => mixBaseDrive(gamepad, BASE_XBOX_MAX_PERCENT),
@@ -443,9 +513,90 @@ function ControlBusPage({
     return robot.send({ type: 'canTx', packetId, payload, decoded })
   }
 
+  const sendPacket3 = (nextServo1, nextServo2, nextPneumatics = pneumatics, source = 'xbox:dpad-servo') => {
+    const nextPneumaticMask = nextPneumatics.reduce((mask, active, index) => (
+      active ? mask | (1 << index) : mask
+    ), 0)
+    const nextPayload = [
+      Math.max(0, Math.min(180, Math.round(Number(nextServo1) || 0))),
+      Math.max(0, Math.min(180, Math.round(Number(nextServo2) || 0))),
+      nextPneumaticMask,
+    ]
+
+    return sendCan(23, nextPayload, {
+      servo1Deg: nextPayload[0],
+      servo2Deg: nextPayload[1],
+      pneumaticMask: nextPneumaticMask,
+      source,
+    })
+  }
+
+  const updateBothServosFromGamepad = (nextAngle) => {
+    const clamped = Math.max(0, Math.min(180, Math.round(Number(nextAngle) || 0)))
+    setServo1(String(clamped))
+    setServo2(String(clamped))
+    sendPacket3(clamped, clamped)
+  }
+
+  const toggleMappedPneumatic = (channelValue, source) => {
+    const channel = Math.max(1, Math.min(7, Math.round(Number(channelValue) || 1)))
+    const nextPneumatics = pneumatics.map((active, index) => (
+      index === channel - 1 ? !active : active
+    ))
+    setPneumatics(nextPneumatics)
+    sendPacket3(servo1, servo2, nextPneumatics, source)
+  }
+
   useEffect(() => {
     latestGamepadRef.current = gamepad
   }, [gamepad])
+
+  useEffect(() => {
+    const previous = previousMek2Buttons.current || {}
+    const current = gamepad.buttons || {}
+
+    if (current.dpadUp && !previous.dpadUp) {
+      updateBothServosFromGamepad(servoDpadUpDeg)
+    }
+
+    if (current.dpadDown && !previous.dpadDown) {
+      updateBothServosFromGamepad(servoDpadDownDeg)
+    }
+
+    if (current.dpadRight && !previous.dpadRight) {
+      updateBothServosFromGamepad(servoDpadRightDeg)
+    }
+
+    if (current.dpadLeft && !previous.dpadLeft) {
+      updateBothServosFromGamepad(servoDpadLeftDeg)
+    }
+
+    if (current.start && !previous.start) {
+      updateBothServosFromGamepad(90)
+    }
+
+    if (current.lb && !previous.lb) {
+      toggleMappedPneumatic(lbPneumaticChannel, 'xbox:lb-pneumatic')
+    }
+
+    if (current.rb && !previous.rb) {
+      toggleMappedPneumatic(rbPneumaticChannel, 'xbox:rb-pneumatic')
+    }
+
+    previousMek2Buttons.current = current
+  }, [
+    gamepad.buttons,
+    lbPneumaticChannel,
+    pneumatics,
+    rbPneumaticChannel,
+    robot.connected,
+    servo1,
+    servo2,
+    servoDpadDownDeg,
+    servoDpadLeftDeg,
+    servoDpadRightDeg,
+    servoDpadUpDeg,
+  ])
 
   useEffect(() => {
     if (!robot.connected) {
@@ -541,6 +692,62 @@ function ControlBusPage({
             <label>
               Servo 2 deg
               <input value={servo2} onChange={(event) => setServo2(event.target.value)} />
+            </label>
+            <label>
+              DPad Up deg
+              <input
+                type="number"
+                min="0"
+                max="180"
+                value={servoDpadUpDeg}
+                onChange={(event) => setServoDpadUpDeg(event.target.value)}
+              />
+            </label>
+            <label>
+              DPad Down deg
+              <input
+                type="number"
+                min="0"
+                max="180"
+                value={servoDpadDownDeg}
+                onChange={(event) => setServoDpadDownDeg(event.target.value)}
+              />
+            </label>
+            <label>
+              DPad Right deg
+              <input
+                type="number"
+                min="0"
+                max="180"
+                value={servoDpadRightDeg}
+                onChange={(event) => setServoDpadRightDeg(event.target.value)}
+              />
+            </label>
+            <label>
+              DPad Left deg
+              <input
+                type="number"
+                min="0"
+                max="180"
+                value={servoDpadLeftDeg}
+                onChange={(event) => setServoDpadLeftDeg(event.target.value)}
+              />
+            </label>
+            <label>
+              LB pneumatic
+              <select value={lbPneumaticChannel} onChange={(event) => setLbPneumaticChannel(event.target.value)}>
+                {pneumatics.map((_, index) => (
+                  <option key={index + 1} value={index + 1}>P{index + 1}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              RB pneumatic
+              <select value={rbPneumaticChannel} onChange={(event) => setRbPneumaticChannel(event.target.value)}>
+                {pneumatics.map((_, index) => (
+                  <option key={index + 1} value={index + 1}>P{index + 1}</option>
+                ))}
+              </select>
             </label>
           </div>
           <div className="toggle-grid">
@@ -646,16 +853,16 @@ function ControlBusPage({
                 <label>
                   Motor 1 deg
                   <input
-                    type="number"
                     value={xboxMapping[key].motor1Deg}
+                    placeholder="0 or -"
                     onChange={(event) => updateXboxMapping(key, 'motor1Deg', event.target.value)}
                   />
                 </label>
                 <label>
                   Motor 2 deg
                   <input
-                    type="number"
                     value={xboxMapping[key].motor2Deg}
+                    placeholder="0 or -"
                     onChange={(event) => updateXboxMapping(key, 'motor2Deg', event.target.value)}
                   />
                 </label>
@@ -692,7 +899,13 @@ function ControlBusPage({
 
   return (
     <div className="page-grid can-grid">
-      <ConnectionPanel robot={robot} sendEnabled={sendEnabled} setSendEnabled={setSendEnabled} />
+      <ConnectionPanel
+        robot={robot}
+        sendEnabled={sendEnabled}
+        setSendEnabled={setSendEnabled}
+        transportMode={transportMode}
+        setTransportMode={setTransportMode}
+      />
       <LinkQualityPanel linkQuality={robot.linkQuality} connected={robot.connected} />
 
       <section className="panel can-card can-packet-panel">
@@ -724,10 +937,16 @@ function ControlBusPage({
   )
 }
 
-function SystemMonitorPage({ robot, sendEnabled, setSendEnabled }) {
+function SystemMonitorPage({ robot, sendEnabled, setSendEnabled, transportMode, setTransportMode }) {
   return (
     <div className="page-grid monitor-grid">
-      <ConnectionPanel robot={robot} sendEnabled={sendEnabled} setSendEnabled={setSendEnabled} />
+      <ConnectionPanel
+        robot={robot}
+        sendEnabled={sendEnabled}
+        setSendEnabled={setSendEnabled}
+        transportMode={transportMode}
+        setTransportMode={setTransportMode}
+      />
       <LinkQualityPanel linkQuality={robot.linkQuality} connected={robot.connected} />
       <SerialLogPanel serialLogs={robot.serialLogs} />
       <section className="panel monitor-placeholder-panel">
@@ -747,11 +966,13 @@ function SystemMonitorPage({ robot, sendEnabled, setSendEnabled }) {
 
 function App() {
   const [activeView, setActiveView] = useState('control')
+  const [transportMode, setTransportMode] = useState(() => localStorage.getItem('robot_transport_mode') || 'websocket')
   const [sendEnabled, setSendEnabled] = useState(false)
   const [xboxMapping, setXboxMapping] = useState(() => loadXboxCanMapping())
   const gamepad = useGamepad()
-  const robot = useRobotSocket()
+  const robot = useRobotConnection(transportMode)
   const previousButtons = useRef(gamepad.buttons)
+  const previousPacket1Target = useRef({ motor1Deg: 0, motor2Deg: 0 })
   const xboxTxEnabled = false
   const loopEnabled = xboxTxEnabled && sendEnabled && robot.connected && gamepad.connected
   useControlLoop({ enabled: loopEnabled, gamepad, send: robot.send, periodMs: 50 })
@@ -760,12 +981,16 @@ function App() {
     localStorage.setItem(XBOX_MAPPING_STORAGE_KEY, JSON.stringify(xboxMapping))
   }, [xboxMapping])
 
+  useEffect(() => {
+    localStorage.setItem('robot_transport_mode', transportMode)
+  }, [transportMode])
+
   const updateXboxMapping = (buttonKey, field, nextValue) => {
     setXboxMapping((prev) => ({
       ...prev,
       [buttonKey]: {
         ...prev[buttonKey],
-        [field]: Number(nextValue) || 0,
+        [field]: nextValue,
       },
     }))
   }
@@ -779,13 +1004,21 @@ function App() {
     const current = gamepad.buttons || {}
 
     const sendPacket1FromButton = (input, motor1Deg, motor2Deg) => {
-      const payload = buildPacket1(motor1Deg, motor2Deg)
+      const resolvedMotor1Deg = resolveMappedMotorDeg(motor1Deg, previousPacket1Target.current.motor1Deg)
+      const resolvedMotor2Deg = resolveMappedMotorDeg(motor2Deg, previousPacket1Target.current.motor2Deg)
+      const payload = buildPacket1(resolvedMotor1Deg, resolvedMotor2Deg)
       const sent = robot.send({
         type: 'canTx',
         packetId: 21,
         payload,
-        decoded: { motor1Deg, motor2Deg, source: `xbox:${input}` },
+        decoded: { motor1Deg: resolvedMotor1Deg, motor2Deg: resolvedMotor2Deg, source: `xbox:${input}` },
       })
+      if (sent) {
+        previousPacket1Target.current = {
+          motor1Deg: resolvedMotor1Deg,
+          motor2Deg: resolvedMotor2Deg,
+        }
+      }
       return sent
     }
 
@@ -827,7 +1060,7 @@ function App() {
         </div>
         <div className="top-status">
           <StatusPill active={health.gamepad} label="Gamepad" />
-          <StatusPill active={health.websocket} label="WebSocket" />
+          <StatusPill active={health.websocket} label={transportMode === 'serial' ? 'USB Serial' : 'WebSocket'} />
           <StatusPill active={health.sending} label="TX Loop" />
         </div>
       </header>
@@ -846,6 +1079,8 @@ function App() {
           robot={robot}
           sendEnabled={sendEnabled}
           setSendEnabled={setSendEnabled}
+          transportMode={transportMode}
+          setTransportMode={setTransportMode}
           xboxMapping={xboxMapping}
           updateXboxMapping={updateXboxMapping}
           resetXboxMapping={resetXboxMapping}
@@ -857,6 +1092,8 @@ function App() {
           robot={robot}
           sendEnabled={sendEnabled}
           setSendEnabled={setSendEnabled}
+          transportMode={transportMode}
+          setTransportMode={setTransportMode}
         />
       )}
     </main>
